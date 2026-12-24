@@ -96,8 +96,8 @@ async function handleRequest({ method, pathname, body, headers, db, identity: te
     if (!/^[a-f0-9-]{36}$/i.test(route[1] || '')) throw new HttpError(404, 'Reise nicht gefunden.');
     const tripId = route[1];
     if (route.length === 2 && method === 'GET') {
-      const trip = await tripExists(db, tripId);
       const role = await membership(db, tripId, account.id);
+      const trip = await tripExists(db, tripId);
       return jsonResponse(200, { ...trip, role: role.role, participants: await listParticipants(db, tripId) });
     }
     if (route.length === 2 && method === 'DELETE') {

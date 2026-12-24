@@ -4,7 +4,7 @@ Gruppenreisen mit getrennten Benutzerkonten und Personen, reisebezogenen Rollen 
 
 ## Umfang von Version 0.1
 
-- Microsoft- und Google-Anmeldung via Azure Static Web Apps; für Apple ist später eine separate Provider-Integration (z. B. Entra External ID + Standard Plan) nötig.
+- Microsoft-Anmeldung via Azure Static Web Apps vorbereitet; Google- und Apple-Anmeldung benötigen **Custom Auth im Standard-Plan** und separate Provider-Registrierungen. Der Google-Button bleibt bis zur Einrichtung (`VITE_GOOGLE_AUTH_ENABLED=true` beim Build) ausgeblendet; Apple folgt später.
 - Meine Reisen, Reise erstellen, Reisedetails ansehen.
 - Personen **ohne Login** erfassen; individuelle Teilnahmedaten pflegen.
 - Rollen pro Reise: Admin verwaltet Reise/Teilnehmer/Rollen; Teilnehmer dürfen nur lesen.
@@ -18,20 +18,20 @@ Gruppenreisen mit getrennten Benutzerkonten und Personen, reisebezogenen Rollen 
 Voraussetzung: Node.js 22+ (empfohlen 24), npm.
 
 ```sh
-cd api && npm install && npm run dev   # API auf http://127.0.0.1:7071
-cd web && npm install && npm run dev   # UI auf http://127.0.0.1:5173
+cd api && npm install && npm run dev   # Terminal 1: API auf http://127.0.0.1:7071
+cd web && npm install && npm run dev   # Terminal 2: UI auf http://127.0.0.1:5173
 ```
 
-Die lokale API verwendet `api/.local/reiseplaner.db` und erlaubt **ausschliesslich im lokalen Entwicklungsserver** die Testidentitäten `daniel` und `rainer` (Umschalter oben im UI). Die Testidentitäten sind kein produktiver Login. `DEV_AUTH` darf in Azure nicht gesetzt werden. App benötigt dort kein öffentliches, anonym schreibbares API.
+Die lokale API verwendet `api/.local/reiseplaner.db` und erlaubt **ausschliesslich im lokalen Entwicklungsserver** die Testidentitäten `daniel` und `rainer` (Umschalter oben im UI). Die Testidentitäten sind kein produktiver Login. Die lokale Testidentität darf keinesfalls für eine produktive Bereitstellung benutzt werden. Die Azure-Functions-Integration nutzt ausschliesslich den echten Static-Web-Apps-Login; die Anwendung darf kein öffentliches, anonym beschreibbares API besitzen.
 
 Tests: `cd api && npm test`; Frontend: `cd web && npm run build`.
 
 ## Azure + GitHub veröffentlichen
 
-1. Neues **privates GitHub-Repository** erstellen und den Inhalt dieses Ordners hochladen (`git remote add origin …; git push -u origin main`). Im vorliegenden Arbeitsbereich sind weder GitHub- noch Azure-Credentials vorhanden; Repository und produktive URL wurden deshalb **nicht** erstellt.
+1. Neues **privates GitHub-Repository** erstellen und den Inhalt dieses Ordners hochladen (`git remote add origin <GITHUB-REPOSITORY-URL>; git push -u origin main`). Im vorliegenden Arbeitsbereich sind weder GitHub- noch Azure-Credentials vorhanden; Repository und produktive URL wurden deshalb **nicht** erstellt.
 2. Azure SQL Database erstellen, `api/sql/azure.sql` ausführen, eine SQL-Anmeldung mit DML-Berechtigung konfigurieren. Datenbank-Firewall und Connectivity zur Azure Functions-Umgebung beachten. Den Connection String als `SQL_CONNECTION_STRING` in der Static Web App / Functions Konfiguration hinterlegen (nicht im GitHub-Repository).
 3. Azure Static Web App mit GitHub verbinden: App-Ordner `web`, API-Ordner `api`, Output `dist`. Managed Functions (Node.js) einschalten; Produktionsumgebung. Beim Erstellen der Static Web App wird ein Deployment-Token bereitgestellt. In GitHub als Secret `AZURE_STATIC_WEB_APPS_API_TOKEN` setzen.
-4. Microsoft- und Google-Anmeldeanbieter in Azure konfigurieren bzw. freischalten. Entra-External-ID-Einbindung und Apple sind spätere Konfigurationsaufgaben mit gesonderten Provider-Credentials und ggf. Standard-Plan. In Azure die Function App Settings `SQL_CONNECTION_STRING` setzen. Keine Benutzer registrieren, bevor die Datenbank konfiguriert ist.
+4. Microsoft-Login über den vorkonfigurierten Azure-Static-Web-Apps-Provider (`/.auth/login/aad`) aktivieren. **Google ist nicht vorkonfiguriert**: hierfür Azure Static Web Apps Standard, Provider-Credentials und ein `auth.identityProviders`-Block in `web/public/staticwebapp.config.json` erforderlich. Dabei werden die vorkonfigurierten Anbieter deaktiviert; Microsoft muss ebenfalls explizit als Custom Provider eingerichtet werden. Erst dann `VITE_GOOGLE_AUTH_ENABLED=true` beim Frontend-Build setzen. Apple ist gleichfalls eine spätere Custom-Provider-Konfiguration. In Azure die Function App Settings `SQL_CONNECTION_STRING` setzen. Keine Benutzer registrieren, bevor die Datenbank konfiguriert ist.
 5. GitHub Actions Workflow `.github/workflows/azure-static-web-apps.yml` deployed bei Push auf `main`. `web/public/staticwebapp.config.json` sperrt `/api/*` für nicht authentifizierte Besucher; die API prüft zusätzliche Rollen selbst.
 
 ### Technische Details
@@ -43,7 +43,7 @@ Tests: `cd api && npm test`; Frontend: `cd web && npm run build`.
 - `api/src/dev-server.js`: rein lokaler HTTP-Adapter.
 - `web/src`: React-UI und Styles, API-Typen.
 
-Backend-Endpunkte: `GET /api/me`, `GET /api/trips`, `POST /api/trips`, `GET /api/trips/:id`, `PATCH /api/trips/:id`, `GET/POST /api/trips/:id/participants`, `PATCH/DELETE /api/trips/:id/participants/:participantId`.
+Backend-Endpunkte: `GET /api/me`, `GET /api/trips`, `POST /api/trips`, `GET /api/trips/:id`, `PATCH/DELETE /api/trips/:id`, `GET/POST /api/trips/:id/participants`, `PATCH/DELETE /api/trips/:id/participants/:participantId`.
 
 ### Sicherheitsgrenzen und nächste Etappen
 
@@ -51,7 +51,7 @@ Backend-Endpunkte: `GET /api/me`, `GET /api/trips`, `POST /api/trips`, `GET /api
 - Für Personen ohne Login verwaltet ein Administrator die Daten. Das automatische Zusammenführen von Login-Identitäten mit Personen anhand von E-Mail/Name ist **bewusst verboten**.
 - Produktiver Freigabeprozess benötigt ein einmaliges Einladungstoken, zeitlich befristet und an die bestätigte Identität gebunden, bevor andere Accounts Reisezugriff erhalten.
 - Datenbank-Migrationen und automatisierte Backups für den produktiven Betrieb einplanen; Zeitzonen für Flüge separat je Flughafen speichern; Hotels als personenspezifische Aufenthalte, Flugsegmente separat von Passagierzuordnung.
-- Apple-Login und Multi-Provider-Kontoverknüpfung prüfen. Keine Auth-Anmeldedaten im Client oder Repo hinterlegen.
+- Google-/Apple-Login und Multi-Provider-Kontoverknüpfung prüfen. Keine Auth-Anmeldedaten im Client oder Repo hinterlegen.
 
 ## Lizenz
 
